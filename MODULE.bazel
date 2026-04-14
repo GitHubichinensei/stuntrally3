@@ -1,0 +1,114 @@
+module(
+    name = "stuntrally3",
+    version = "3.3",
+)
+
+bazel_dep(name = "rules_python", version = "1.7.0")
+bazel_dep(name = "rules_cc", version = "0.2.17")
+bazel_dep(name = "aspect_rules_lint", version = "2.5.0")
+bazel_dep(name = "toolchains_llvm", version = "1.4.0")
+bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "rules_apple", version = "4.5.1")
+bazel_dep(name = "apple_support", version = "2.2.0", repo_name = "build_bazel_apple_support")
+bazel_dep(name = "bazel_skylib", version = "1.9.0")
+bazel_dep(name = "rapidjson", version = "1.1.0.bcr.20250205")
+bazel_dep(name = "tinyxml2", version = "10.0.0")
+bazel_dep(name = "freetype", version = "2.14.1")
+
+bazel_dep(name = "hedron_compile_commands", dev_dependency = True)
+
+bazel_dep(name = "gazelle", version = "0.46.0")
+bazel_dep(name = "gazelle_cc", version = "0.5.0")
+bazel_dep(name = "openvdb", version = "11.0.0")
+bazel_dep(name = "boost", version = "1.83.0.bcr.4")
+bazel_dep(name = "boost.algorithm", version = "1.83.0.bcr.4")
+bazel_dep(name = "boost.smart_ptr", version = "1.83.0.bcr.4")
+bazel_dep(name = "boost.bind", version = "1.83.0.bcr.4")
+bazel_dep(name = "boost.thread", version = "1.83.0.bcr.4")
+bazel_dep(name = "boost.core", version = "1.83.0.bcr.4")
+bazel_dep(name = "boost.lexical_cast", version = "1.83.0.bcr.4")
+bazel_dep(name = "onetbb", version = "2022.3.0")
+bazel_dep(name = "rules_go", version = "0.60.0")
+bazel_dep(name = "depend_on_what_you_use", version = "0.14.0")
+
+# ********************
+# use_extension の記述
+# ********************
+
+apple_cc_toolchain = use_extension(
+    "@build_bazel_apple_support//crosstool:setup.bzl",
+    "apple_cc_configure_extension",
+)
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+
+ext_deps = use_extension("//bazel:ext_deps.bzl", "ext_deps")
+
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+
+# ***************
+# use_repo の記述
+# ***************
+
+use_repo(apple_cc_toolchain, "local_config_apple_cc_toolchains")
+
+use_repo(llvm, "llvm_toolchain_llvm")
+
+use_repo(
+    ext_deps,
+    "bullet",
+    "enet",
+    "libogg",
+    "libvorbis",
+    "mygui_next",
+    "ogre_next",
+    "openal",
+    "sdl2",
+)
+
+use_repo(go_sdk, "go_sdk")
+
+# ****************
+# toolchain setup
+# ****************
+
+register_toolchains("@local_config_apple_cc_toolchains//:all")
+
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_versions = {
+        "": "19.1.0",
+    },
+)
+
+go_sdk.download(
+    name = "go_sdk",
+    version = "1.24.0",
+)
+
+register_toolchains("@go_sdk//:all")
+
+# ******************
+# local repository
+# ******************
+
+# *********
+# override
+# *********
+
+git_override(
+    module_name = "hedron_compile_commands",
+    commit = "abb61a688167623088f8768cc9264798df6a9d10",
+    patch_cmds = [
+        # 1. Replace native.py_binary with rules_python's py_binary
+        "sed -i '' 's/native[.]py_binary(/py_binary(/g' refresh_compile_commands.bzl",
+        # 2. Prepend load for py_binary (printf|cat writes to .tmp in the sandbox)
+        "printf 'load(\"@rules_python//python:defs.bzl\", \"py_binary\")\\n' | cat - refresh_compile_commands.bzl > .tmp && mv .tmp refresh_compile_commands.bzl",
+        # 3. Prepend load for cc_binary in BUILD
+        "printf 'load(\"@rules_cc//cc:defs.bzl\", \"cc_binary\")\\n' | cat - BUILD > .tmp && mv .tmp BUILD",
+        # 4. Inject rules_python + rules_cc bazel_deps into hedron's MODULE.bazel
+        #    (append: module() must remain first; bazel_dep order does not matter)
+        "printf 'bazel_dep(name = \"rules_python\", version = \"1.7.0\")\\nbazel_dep(name = \"rules_cc\", version = \"0.2.17\")\\n' >> MODULE.bazel",
+    ],
+    remote = "https://github.com/hedronvision/bazel-compile-commands-extractor.git",
+)

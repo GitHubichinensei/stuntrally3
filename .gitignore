@@ -48,3 +48,4 @@ Build/
 cmake-build-*/
 .idea/
 _build
+iwyu_report.txt
